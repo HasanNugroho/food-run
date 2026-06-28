@@ -1,0 +1,17 @@
+# Air live reload
+tmp/
+
+# Docker
+.dockerignore
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Binaries
+*.exe
+*.out
+
+# Logs
+*.log
