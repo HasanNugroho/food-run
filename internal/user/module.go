@@ -2,8 +2,8 @@ package user
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 
 	"github.com/yourusername/go-boilerplate/internal/shared/config"
 	"github.com/yourusername/go-boilerplate/internal/shared/middleware"
@@ -14,7 +14,7 @@ import (
 
 // Register wires up the user module and mounts its routes.
 // pf is satisfied by role.RoleUsecase and used by RequirePermission for RBAC checks.
-func Register(rg *gin.RouterGroup, db *pgxpool.Pool, rdb *redis.Client, cfg *config.Config, pf middleware.PermissionFetcher) {
+func Register(rg *gin.RouterGroup, db *gorm.DB, rdb *redis.Client, cfg *config.Config, pf middleware.PermissionFetcher) {
 	repo := repository.NewPostgresUserRepository(db)
 	uc := usecase.NewUserUsecase(repo)
 	h := handler.NewUserHandler(uc)

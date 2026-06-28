@@ -3,120 +3,131 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
+
 	"github.com/yourusername/go-boilerplate/internal/shared/apperror"
 	"github.com/yourusername/go-boilerplate/internal/user/entity"
 )
 
-type postgresUserRepo struct {
-	db *pgxpool.Pool
+type userRecord struct {
+	ID        string    `gorm:"column:id;primaryKey"`
+	Name      string    `gorm:"column:name"`
+	Email     string    `gorm:"column:email"`
+	Password  string    `gorm:"column:password"`
+	Role      string    `gorm:"column:role"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
-// NewPostgresUserRepository returns a PostgreSQL-backed UserRepository
-func NewPostgresUserRepository(db *pgxpool.Pool) UserRepository {
-	return &postgresUserRepo{db: db}
-}
+func (userRecord) TableName() string { return "users" }
 
-func (r *postgresUserRepo) FindAll(ctx context.Context, filter entity.UserFilter) ([]entity.User, int64, error) {
-	offset := (filter.Page - 1) * filter.Limit
-
-	query := `
-		SELECT id, name, email, role, created_at, updated_at
-		FROM users
-		WHERE ($1 = '' OR role = $1)
-		ORDER BY created_at DESC
-		LIMIT $2 OFFSET $3
-	`
-	rows, err := r.db.Query(ctx, query, filter.Role, filter.Limit, offset)
-	if err != nil {
-		return nil, 0, apperror.Internal("failed to fetch users", err)
+func toUser(r userRecord) entity.User {
+	return entity.User{
+		ID:        r.ID,
+		Name:      r.Name,
+		Email:     r.Email,
+		Role:      r.Role,
+		CreatedAt: r.CreatedAt,
+		UpdatedAt: r.UpdatedAt,
 	}
-	defer rows.Close()
+}
 
-	var users []entity.User
-	for rows.Next() {
-		var u entity.User
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt); err != nil {
-			return nil, 0, apperror.Internal("failed to scan user", err)
-		}
-		users = append(users, u)
+type gormUserRepo struct {
+	db *gorm.DB
+}
+
+func NewPostgresUserRepository(db *gorm.DB) UserRepository {
+	return &gormUserRepo{db: db}
+}
+
+func (r *gormUserRepo) FindAll(ctx context.Context, filter entity.UserFilter) ([]entity.User, int64, error) {
+	base := r.db.WithContext(ctx).Model(&userRecord{})
+	if filter.Role != "" {
+		base = base.Where("role = ?", filter.Role)
 	}
 
 	var total int64
-	countQuery := `SELECT COUNT(*) FROM users WHERE ($1 = '' OR role = $1)`
-	if err := r.db.QueryRow(ctx, countQuery, filter.Role).Scan(&total); err != nil {
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, apperror.Internal("failed to count users", err)
 	}
 
+	offset := (filter.Page - 1) * filter.Limit
+	var records []userRecord
+	if err := base.Session(&gorm.Session{}).Order("created_at DESC").Offset(offset).Limit(filter.Limit).Find(&records).Error; err != nil {
+		return nil, 0, apperror.Internal("failed to fetch users", err)
+	}
+
+	users := make([]entity.User, len(records))
+	for i, rec := range records {
+		users[i] = toUser(rec)
+	}
 	return users, total, nil
 }
 
-func (r *postgresUserRepo) FindByID(ctx context.Context, id string) (*entity.User, error) {
-	query := `SELECT id, name, email, role, created_at, updated_at FROM users WHERE id = $1`
-	var u entity.User
-	err := r.db.QueryRow(ctx, query, id).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+func (r *gormUserRepo) FindByID(ctx context.Context, id string) (*entity.User, error) {
+	var rec userRecord
+	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&rec).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, apperror.NotFound("user")
 		}
 		return nil, apperror.Internal("failed to fetch user", err)
 	}
+	u := toUser(rec)
 	return &u, nil
 }
 
-func (r *postgresUserRepo) FindByEmail(ctx context.Context, email string) (*entity.User, error) {
-	query := `SELECT id, name, email, role, created_at, updated_at FROM users WHERE email = $1`
-	var u entity.User
-	err := r.db.QueryRow(ctx, query, email).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.CreatedAt, &u.UpdatedAt)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+func (r *gormUserRepo) FindByEmail(ctx context.Context, email string) (*entity.User, error) {
+	var rec userRecord
+	if err := r.db.WithContext(ctx).Where("email = ?", email).First(&rec).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, apperror.NotFound("user")
 		}
 		return nil, apperror.Internal("failed to fetch user by email", err)
 	}
+	u := toUser(rec)
 	return &u, nil
 }
 
-func (r *postgresUserRepo) Create(ctx context.Context, user *entity.User, hashedPassword string) error {
+func (r *gormUserRepo) Create(ctx context.Context, user *entity.User, hashedPassword string) error {
 	user.ID = uuid.New().String()
-	query := `
-		INSERT INTO users (id, name, email, password, role, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
-		RETURNING created_at, updated_at
-	`
-	return r.db.QueryRow(ctx, query,
-		user.ID, user.Name, user.Email, hashedPassword, user.Role,
-	).Scan(&user.CreatedAt, &user.UpdatedAt)
+	rec := userRecord{
+		ID:       user.ID,
+		Name:     user.Name,
+		Email:    user.Email,
+		Password: hashedPassword,
+		Role:     user.Role,
+	}
+	if err := r.db.WithContext(ctx).Create(&rec).Error; err != nil {
+		return apperror.Internal("failed to create user", err)
+	}
+	user.CreatedAt = rec.CreatedAt
+	user.UpdatedAt = rec.UpdatedAt
+	return nil
 }
 
-func (r *postgresUserRepo) Update(ctx context.Context, user *entity.User) error {
-	query := `
-		UPDATE users SET name = $1, updated_at = NOW()
-		WHERE id = $2
-		RETURNING updated_at
-	`
-	err := r.db.QueryRow(ctx, query, user.Name, user.ID).Scan(&user.UpdatedAt)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return apperror.NotFound("user")
-		}
-		return apperror.Internal("failed to update user", err)
+func (r *gormUserRepo) Update(ctx context.Context, user *entity.User) error {
+	result := r.db.WithContext(ctx).Model(&userRecord{ID: user.ID}).Updates(map[string]interface{}{
+		"name": user.Name,
+	})
+	if result.Error != nil {
+		return apperror.Internal("failed to update user", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return apperror.NotFound("user")
 	}
 	return nil
 }
 
-func (r *postgresUserRepo) Delete(ctx context.Context, id string) error {
-	query := `DELETE FROM users WHERE id = $1`
-	tag, err := r.db.Exec(ctx, query, id)
-	if err != nil {
-		return apperror.Internal("failed to delete user", err)
+func (r *gormUserRepo) Delete(ctx context.Context, id string) error {
+	result := r.db.WithContext(ctx).Delete(&userRecord{}, "id = ?", id)
+	if result.Error != nil {
+		return apperror.Internal("failed to delete user", result.Error)
 	}
-	if tag.RowsAffected() == 0 {
+	if result.RowsAffected == 0 {
 		return apperror.NotFound("user")
 	}
-	return fmt.Errorf("%w", err)
+	return nil
 }

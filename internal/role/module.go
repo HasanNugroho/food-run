@@ -2,8 +2,8 @@ package role
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 
 	"github.com/yourusername/go-boilerplate/internal/role/handler"
 	"github.com/yourusername/go-boilerplate/internal/role/repository"
@@ -14,7 +14,7 @@ import (
 
 // Register wires up the role module and mounts its routes.
 // It returns the RoleUsecase so other modules (e.g. iam) can depend on it.
-func Register(rg *gin.RouterGroup, db *pgxpool.Pool, rdb *redis.Client, cfg *config.Config) usecase.RoleUsecase {
+func Register(rg *gin.RouterGroup, db *gorm.DB, rdb *redis.Client, cfg *config.Config) usecase.RoleUsecase {
 	repo := repository.NewPostgresRoleRepository(db)
 	uc := usecase.NewRoleUsecase(repo)
 	h := handler.NewRoleHandler(uc, rdb)

@@ -4,8 +4,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 
 	"github.com/yourusername/go-boilerplate/internal/iam/handler"
 	"github.com/yourusername/go-boilerplate/internal/iam/repository"
@@ -14,7 +14,7 @@ import (
 	"github.com/yourusername/go-boilerplate/internal/shared/middleware"
 )
 
-func Register(rg *gin.RouterGroup, db *pgxpool.Pool, rdb *redis.Client, cfg *config.Config, roleAssigner usecase.DefaultRoleAssigner) {
+func Register(rg *gin.RouterGroup, db *gorm.DB, rdb *redis.Client, cfg *config.Config, roleAssigner usecase.DefaultRoleAssigner) {
 	authRepo := repository.NewPostgresAuthRepository(db)
 	tokenRepo := repository.NewRedisTokenRepository(rdb)
 	uc := usecase.NewAuthUsecase(authRepo, tokenRepo, roleAssigner, cfg.JWTSecret, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)

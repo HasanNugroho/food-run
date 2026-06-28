@@ -16,6 +16,12 @@ type Config struct {
 	JWTSecret       string
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
+	// Cloudflare R2
+	R2AccountID       string
+	R2AccessKeyID     string
+	R2SecretAccessKey string
+	R2Bucket          string
+	R2PublicBase      string
 }
 
 func Load() *Config {
@@ -31,6 +37,11 @@ func Load() *Config {
 		JWTSecret:       getEnv("JWT_SECRET", "change-me-in-production"),
 		AccessTokenTTL:  15 * time.Minute,
 		RefreshTokenTTL: 7 * 24 * time.Hour,
+		R2AccountID:       getEnv("R2_ACCOUNT_ID", ""),
+		R2AccessKeyID:     getEnv("R2_ACCESS_KEY_ID", ""),
+		R2SecretAccessKey: getEnv("R2_SECRET_ACCESS_KEY", ""),
+		R2Bucket:          getEnv("R2_BUCKET", "foodrun"),
+		R2PublicBase:      getEnv("R2_PUBLIC_BASE", "https://assets.foodrun.id"),
 	}
 }
 

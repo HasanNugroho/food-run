@@ -5,61 +5,86 @@ import (
 	"errors"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
+
 	"github.com/yourusername/go-boilerplate/internal/shared/apperror"
 )
 
-type postgresAuthRepo struct {
-	db *pgxpool.Pool
+type userModel struct {
+	ID       string `gorm:"column:id;primaryKey"`
+	Name     string `gorm:"column:name"`
+	Email    string `gorm:"column:email"`
+	Role     string `gorm:"column:role"`
+	Password string `gorm:"column:password"`
 }
 
-func NewPostgresAuthRepository(db *pgxpool.Pool) AuthRepository {
-	return &postgresAuthRepo{db: db}
+func (userModel) TableName() string { return "users" }
+
+type gormAuthRepo struct {
+	db *gorm.DB
 }
 
-func (r *postgresAuthRepo) FindByEmail(ctx context.Context, email string) (*UserCredential, error) {
-	q := `SELECT id, name, email, role, password FROM users WHERE email = $1`
-	var u UserCredential
-	err := r.db.QueryRow(ctx, q, email).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.HashedPassword)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+func NewPostgresAuthRepository(db *gorm.DB) AuthRepository {
+	return &gormAuthRepo{db: db}
+}
+
+func (r *gormAuthRepo) FindByEmail(ctx context.Context, email string) (*UserCredential, error) {
+	var m userModel
+	if err := r.db.WithContext(ctx).Where("email = ?", email).First(&m).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, apperror.NotFound("user")
 		}
 		return nil, apperror.Internal("failed to fetch user", err)
 	}
-	return &u, nil
+	return &UserCredential{
+		ID:             m.ID,
+		Name:           m.Name,
+		Email:          m.Email,
+		Role:           m.Role,
+		HashedPassword: m.Password,
+	}, nil
 }
 
-func (r *postgresAuthRepo) FindByID(ctx context.Context, id string) (*UserCredential, error) {
-	q := `SELECT id, name, email, role, password FROM users WHERE id = $1`
-	var u UserCredential
-	err := r.db.QueryRow(ctx, q, id).Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.HashedPassword)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+func (r *gormAuthRepo) FindByID(ctx context.Context, id string) (*UserCredential, error) {
+	var m userModel
+	if err := r.db.WithContext(ctx).First(&m, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, apperror.NotFound("user")
 		}
 		return nil, apperror.Internal("failed to fetch user", err)
 	}
-	return &u, nil
+	return &UserCredential{
+		ID:             m.ID,
+		Name:           m.Name,
+		Email:          m.Email,
+		Role:           m.Role,
+		HashedPassword: m.Password,
+	}, nil
 }
 
-func (r *postgresAuthRepo) CreateUser(ctx context.Context, name, email, hashedPassword, role string) (string, error) {
-	id := uuid.New().String()
-	q := `INSERT INTO users (id, name, email, password, role, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,NOW(),NOW())`
-	if _, err := r.db.Exec(ctx, q, id, name, email, hashedPassword, role); err != nil {
+func (r *gormAuthRepo) CreateUser(ctx context.Context, name, email, hashedPassword, role string) (string, error) {
+	m := userModel{
+		ID:       uuid.New().String(),
+		Name:     name,
+		Email:    email,
+		Password: hashedPassword,
+		Role:     role,
+	}
+	if err := r.db.WithContext(ctx).Create(&m).Error; err != nil {
 		return "", apperror.Internal("failed to create user", err)
 	}
-	return id, nil
+	return m.ID, nil
 }
 
-func (r *postgresAuthRepo) UpdatePassword(ctx context.Context, userID, hashedPassword string) error {
-	q := `UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2`
-	tag, err := r.db.Exec(ctx, q, hashedPassword, userID)
-	if err != nil {
-		return apperror.Internal("failed to update password", err)
+func (r *gormAuthRepo) UpdatePassword(ctx context.Context, userID, hashedPassword string) error {
+	result := r.db.WithContext(ctx).Model(&userModel{ID: userID}).Updates(map[string]interface{}{
+		"password":   hashedPassword,
+		"updated_at": gorm.Expr("NOW()"),
+	})
+	if result.Error != nil {
+		return apperror.Internal("failed to update password", result.Error)
 	}
-	if tag.RowsAffected() == 0 {
+	if result.RowsAffected == 0 {
 		return apperror.NotFound("user")
 	}
 	return nil

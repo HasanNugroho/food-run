@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
+	"gorm.io/gorm"
 
 	_ "github.com/yourusername/go-boilerplate/docs"
 	"github.com/yourusername/go-boilerplate/internal/shared/config"
@@ -17,11 +17,11 @@ import (
 type Server struct {
 	cfg    *config.Config
 	engine *gin.Engine
-	db     *pgxpool.Pool
+	db     *gorm.DB
 	rdb    *redis.Client
 }
 
-func NewServer(cfg *config.Config, db *pgxpool.Pool, rdb *redis.Client) *Server {
+func NewServer(cfg *config.Config, db *gorm.DB, rdb *redis.Client) *Server {
 	if cfg.Env == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
